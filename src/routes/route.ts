@@ -118,6 +118,8 @@ export const route = (router: Router) => {
 
   // Auth
   router.post("/api/auth/login", logMiddleware, authCon.login);
+  router.post("/api/auth/player/request-code", logMiddleware, authCon.requestPlayerLoginCode);
+  router.post("/api/auth/player/verify-code", logMiddleware, authCon.verifyPlayerLoginCode);
   router.post("/api/auth/forgot-password", logMiddleware, authCon.forgotPassword);
   router.post("/api/auth/reset-password", logMiddleware, authCon.resetPassword);
 

@@ -9,8 +9,68 @@ import { Player } from "../entities/Player";
 import { IsNull, Not } from "typeorm";
 import { v4 as uuidv4 } from "uuid";
 import nodemailer from "nodemailer";
+import { randomInt } from "crypto";
+import { EmailVerification } from "../entities/EmailVerification";
+import { emailService } from "../services/email.service";
 
 export default class AuthController {
+  async requestPlayerLoginCode(req: Request, res: Response) {
+    try {
+      const email = String(req.body?.email || "").trim().toLowerCase();
+      if (!email) return res.status(400).json({ message: "Email is required" });
+      const playerRepo = AppDataSource.getRepository(Player);
+      const player = await playerRepo.createQueryBuilder("player")
+        .where("LOWER(player.email) = :email", { email })
+        .andWhere("player.deletedAt IS NULL")
+        .getOne();
+      // Use the same response for unknown accounts to avoid revealing registered emails.
+      if (!player || player.role === "ADMIN") return res.json({ message: "If the player account exists, a login code has been sent." });
+
+      const verificationRepo = AppDataSource.getRepository(EmailVerification);
+      await verificationRepo.update({ playerId: player.id!, isUsed: false }, { isUsed: true });
+      let code = "";
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const candidate = String(randomInt(0, 1_000_000)).padStart(6, "0");
+        if (!await verificationRepo.findOneBy({ code: candidate })) { code = candidate; break; }
+      }
+      if (!code) throw new Error("Unable to create a login code. Please try again.");
+      const verification = verificationRepo.create({ playerId: player.id!, code, expiresAt: new Date(Date.now() + 10 * 60 * 1000), isUsed: false, verifiedAt: null });
+      await verificationRepo.save(verification);
+      await emailService.sendPlayerLoginCode(player.email, player.name, code);
+      return res.json({ message: "If the player account exists, a login code has been sent." });
+    } catch (error: any) {
+      Util.getInstance().loggingError(req, error.message);
+      return res.status(400).json({ message: error.message });
+    }
+  }
+
+  async verifyPlayerLoginCode(req: Request, res: Response) {
+    try {
+      const email = String(req.body?.email || "").trim().toLowerCase();
+      const code = String(req.body?.code || "").trim();
+      if (!email || !/^\d{6}$/.test(code)) return res.status(400).json({ message: "A valid email and six-digit code are required" });
+      const player = await AppDataSource.getRepository(Player).createQueryBuilder("player")
+        .where("LOWER(player.email) = :email", { email })
+        .andWhere("player.deletedAt IS NULL")
+        .getOne();
+      if (!player || player.role === "ADMIN") return res.status(400).json({ message: "Email or login code is incorrect" });
+      const verificationRepo = AppDataSource.getRepository(EmailVerification);
+      const verification = await verificationRepo.findOneBy({ playerId: player.id!, code, isUsed: false });
+      if (!verification || verification.expiresAt <= new Date()) return res.status(400).json({ message: "Email or login code is incorrect, or the code has expired" });
+
+      // Conditional update ensures a code cannot be consumed by concurrent requests.
+      const consumed = await verificationRepo.update({ id: verification.id, isUsed: false }, { isUsed: true, verifiedAt: new Date() });
+      if (!consumed.affected) return res.status(400).json({ message: "This login code has already been used" });
+      const payload = { id: player.id, uuid: player.uuid, username: player.username, role: player.role, name: player.name };
+      const token = jwt.sign(payload, config.jwtSecret, { expiresIn: "1d" });
+      Util.getInstance().loggingRes(req, { message: "Player signed in with email code", playerUuid: player.uuid });
+      return res.json({ token });
+    } catch (error: any) {
+      Util.getInstance().loggingError(req, error.message);
+      return res.status(400).json({ message: error.message });
+    }
+  }
+
   async login(req: Request, res: Response) {
     const { username, password } = req.body;
     try {
@@ -31,6 +91,9 @@ export default class AuthController {
           deletedAt: IsNull()
         }],
       }); 
+      if (userPlayer && userPlayer.role !== "ADMIN") {
+        return res.status(400).json({ message: "Players must sign in with an email verification code" });
+      }
       const userAdmin = await userRepository.findOne({
         where: { username },
       });
