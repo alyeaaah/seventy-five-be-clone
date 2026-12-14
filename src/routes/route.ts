@@ -35,6 +35,7 @@ import EmailVerificationController from '../controllers/emailVerification.contro
 import PlayerPublicController from '../controllers/player-public.controller';
 import { WebSocketController } from '../controllers/websocket.controller';
 import { ConfigController } from '../controllers/config.controller';
+import AwardController from '../controllers/award.controller';
 
 const storage = multer.memoryStorage();
 const upload = multer({ storage: storage });
@@ -70,9 +71,27 @@ const playerBasedCon = new PlayerBasedController();
 const emailVerificationCon = new EmailVerificationController();
 const playerPublicCon = new PlayerPublicController();
 const configCon = new ConfigController();
+const awardCon = new AwardController();
 
 
 export const route = (router: Router) => {
+  // Award voting
+  router.get("/api/award-seasons", logMiddleware, awardCon.listSeasons);
+  router.get("/api/public/award-seasons/upcoming", logMiddleware, awardCon.upcomingPublishedSeasons);
+  router.get("/api/award-seasons/:seasonUuid/my-votes", logMiddleware, authMiddleware, awardCon.mySeasonVotes);
+  router.post("/api/award-seasons", logMiddleware, authMiddleware, awardCon.createSeason);
+  router.put("/api/award-seasons/:seasonUuid", logMiddleware, authMiddleware, awardCon.updateSeason);
+  router.delete("/api/award-seasons/:seasonUuid", logMiddleware, authMiddleware, awardCon.deleteSeason);
+  router.get("/api/awards", logMiddleware, awardCon.listCategories);
+  router.post("/api/awards", logMiddleware, authMiddleware, awardCon.createCategory);
+  router.put("/api/awards/:uuid", logMiddleware, authMiddleware, awardCon.updateCategory);
+  router.delete("/api/awards/:uuid", logMiddleware, authMiddleware, awardCon.deleteCategory);
+  router.post("/api/awards/:categoryUuid/nominees", logMiddleware, authMiddleware, awardCon.createNominee);
+  router.get("/api/awards/:categoryUuid/nominees", logMiddleware, awardCon.listNominees);
+  router.get("/api/awards/:categoryUuid/nominees/:nomineeUuid", logMiddleware, awardCon.nomineeDetail);
+  router.put("/api/awards/:categoryUuid/nominees/:nomineeUuid", logMiddleware, authMiddleware, awardCon.updateNominee);
+  router.delete("/api/awards/:categoryUuid/nominees/:nomineeUuid", logMiddleware, authMiddleware, awardCon.deleteNominee);
+  router.post("/api/awards/:categoryUuid/nominees/:nomineeUuid/vote", logMiddleware, authMiddleware, awardCon.vote);
   router.get("/api/health", (req: Request, res: Response) => { res.send("OK") });
   router.get("/api/general/report", logMiddleware, authMiddleware, generalCon.report);
   router.get("/api/general/top-players", logMiddleware, authMiddleware, generalCon.topPlayer);

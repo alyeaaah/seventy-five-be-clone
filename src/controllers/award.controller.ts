@@ -1,0 +1,258 @@
+import { AppDataSource } from "../data-source";
+import { AwardCategory } from "../entities/AwardCategory";
+import { AwardNominee } from "../entities/AwardNominee";
+import { AwardNomineePlayer } from "../entities/AwardNomineePlayer";
+import { AwardVote } from "../entities/AwardVote";
+import { Player } from "../entities/Player";
+import { AwardSeason } from "../entities/AwardSeason";
+import { In, IsNull } from "typeorm";
+import { v4 as uuidv4 } from "uuid";
+
+export default class AwardController {
+  async listCategories(req: any, res: any) {
+    try {
+      const categories = await AppDataSource.getRepository(AwardCategory).find({
+        where: { deletedAt: IsNull() }, relations: { nominees: { players: { player: true } } }, order: { createdAt: "DESC" }
+      });
+      const data = await Promise.all(categories.map(async category => ({
+        ...category,
+        nominees: await Promise.all((category.nominees || []).filter(n => !n.deletedAt).map(async nominee => ({
+          ...nominee,
+          voteCount: await AppDataSource.getRepository(AwardVote).countBy({ nominee_uuid: nominee.uuid }),
+        })))
+      })));
+      return res.json({ data });
+    } catch (e: any) { return res.status(400).json({ message: e.message }); }
+  }
+
+  async listSeasons(req: any, res: any) {
+    try {
+      const data = await AppDataSource.getRepository(AwardSeason).find({
+        where: { deletedAt: IsNull() }, relations: { categories: { nominees: { players: { player: true } } } }, order: { award_date: "DESC" },
+      });
+      return res.json({ data });
+    } catch (e: any) { return res.status(400).json({ message: e.message }); }
+  }
+
+  async upcomingPublishedSeasons(req: any, res: any) {
+    try {
+      const now = new Date();
+      const data = await AppDataSource.getRepository(AwardSeason).createQueryBuilder("season")
+        .leftJoinAndSelect("season.categories", "category", "category.deletedAt IS NULL")
+        .leftJoinAndSelect("category.nominees", "nominee", "nominee.deletedAt IS NULL")
+        .leftJoinAndSelect("nominee.players", "nomineePlayer")
+        .leftJoinAndSelect("nomineePlayer.player", "player")
+        .where("season.deletedAt IS NULL")
+        .andWhere("season.published = :published", { published: true })
+        .andWhere("season.award_date >= :now", { now })
+        .orderBy("season.award_date", "ASC")
+        .getMany();
+      return res.json({ data });
+    } catch (e: any) { return res.status(400).json({ message: e.message }); }
+  }
+
+  async mySeasonVotes(req: any, res: any) {
+    try {
+      const voterUuid = req.data?.uuid;
+      if (!voterUuid) return res.status(401).json({ message: "Authenticated player is required" });
+      const votes = await AppDataSource.getRepository(AwardVote).createQueryBuilder("vote")
+        .innerJoin("vote.category", "category")
+        .where("category.season_uuid = :seasonUuid", { seasonUuid: req.params.seasonUuid })
+        .andWhere("vote.voter_uuid = :voterUuid", { voterUuid })
+        .select(["vote.category_uuid", "vote.nominee_uuid"])
+        .getMany();
+      return res.json({ data: votes });
+    } catch (e: any) { return res.status(400).json({ message: e.message }); }
+  }
+
+  async createSeason(req: any, res: any) {
+    try {
+      const { title, cover_image, voting_start_at, voting_end_at, award_date, published } = req.body;
+      if (![title, cover_image, voting_start_at, voting_end_at, award_date].every(value => typeof value === "string" && value.trim()))
+        return res.status(400).json({ message: "Title, cover image, voting start, voting end, and award date are required" });
+      const start = new Date(voting_start_at), end = new Date(voting_end_at), award = new Date(award_date);
+      if ([start, end, award].some(date => Number.isNaN(date.getTime()))) return res.status(400).json({ message: "Season dates must be valid" });
+      if (start >= end) return res.status(400).json({ message: "Voting end must be after voting start" });
+      const repo = AppDataSource.getRepository(AwardSeason);
+      if (published !== undefined && typeof published !== "boolean") return res.status(400).json({ message: "Published must be true or false" });
+      const data = await repo.save(repo.create({ uuid: uuidv4(), title: title.trim(), cover_image: cover_image.trim(), voting_start_at: start, voting_end_at: end, award_date: award, published: published ?? false }));
+      return res.status(201).json({ data });
+    } catch (e: any) { return res.status(400).json({ message: e.message }); }
+  }
+
+  async updateSeason(req: any, res: any) {
+    try {
+      const repo = AppDataSource.getRepository(AwardSeason);
+      const season = await repo.findOneBy({ uuid: req.params.seasonUuid, deletedAt: IsNull() });
+      if (!season) return res.status(404).json({ message: "Award season not found" });
+      const { title, cover_image, voting_start_at, voting_end_at, award_date, published } = req.body;
+      if (title !== undefined) { if (typeof title !== "string" || !title.trim()) return res.status(400).json({ message: "Title is required" }); season.title = title.trim(); }
+      if (cover_image !== undefined) { if (typeof cover_image !== "string" || !cover_image.trim()) return res.status(400).json({ message: "Cover image is required" }); season.cover_image = cover_image.trim(); }
+      if (published !== undefined) { if (typeof published !== "boolean") return res.status(400).json({ message: "Published must be true or false" }); season.published = published; }
+      for (const [field, value] of [["voting_start_at", voting_start_at], ["voting_end_at", voting_end_at], ["award_date", award_date]] as const) {
+        if (value !== undefined) { const date = new Date(value); if (Number.isNaN(date.getTime())) return res.status(400).json({ message: `${field} must be a valid date` }); season[field] = date; }
+      }
+      if (season.voting_start_at >= season.voting_end_at) return res.status(400).json({ message: "Voting end must be after voting start" });
+      return res.json({ data: await repo.save(season) });
+    } catch (e: any) { return res.status(400).json({ message: e.message }); }
+  }
+
+  async deleteSeason(req: any, res: any) {
+    try {
+      const repo = AppDataSource.getRepository(AwardSeason);
+      const season = await repo.findOneBy({ uuid: req.params.seasonUuid, deletedAt: IsNull() });
+      if (!season) return res.status(404).json({ message: "Award season not found" });
+      season.deletedAt = new Date(); await repo.save(season);
+      return res.json({ message: "Award season deleted" });
+    } catch (e: any) { return res.status(400).json({ message: e.message }); }
+  }
+
+  async createCategory(req: any, res: any) {
+    try {
+      const { title, description, season_uuid } = req.body;
+      if (!title?.trim() || !description?.trim()) return res.status(400).json({ message: "Title and description are required" });
+      const repo = AppDataSource.getRepository(AwardCategory);
+      if (season_uuid && !await AppDataSource.getRepository(AwardSeason).findOneBy({ uuid: season_uuid, deletedAt: IsNull() })) return res.status(400).json({ message: "Award season not found" });
+      const category = repo.create({ uuid: uuidv4(), title: title.trim(), description: description.trim(), season_uuid: season_uuid || null, createdBy: req.data?.uuid });
+      return res.status(201).json({ data: await repo.save(category) });
+    } catch (e: any) { return res.status(400).json({ message: e.message }); }
+  }
+
+  async updateCategory(req: any, res: any) {
+    try {
+      const repo = AppDataSource.getRepository(AwardCategory);
+      const category = await repo.findOneBy({ uuid: req.params.uuid, deletedAt: IsNull() });
+      if (!category) return res.status(404).json({ message: "Category not found" });
+      const { title, description, season_uuid } = req.body;
+      if (title !== undefined) { if (!title.trim()) return res.status(400).json({ message: "Title is required" }); category.title = title.trim(); }
+      if (description !== undefined) { if (!description.trim()) return res.status(400).json({ message: "Description is required" }); category.description = description.trim(); }
+      if (season_uuid !== undefined) {
+        if (season_uuid && !await AppDataSource.getRepository(AwardSeason).findOneBy({ uuid: season_uuid, deletedAt: IsNull() })) return res.status(400).json({ message: "Award season not found" });
+        category.season_uuid = season_uuid || null;
+      }
+      return res.json({ data: await repo.save(category) });
+    } catch (e: any) { return res.status(400).json({ message: e.message }); }
+  }
+
+  async deleteCategory(req: any, res: any) {
+    try {
+      const repo = AppDataSource.getRepository(AwardCategory);
+      const category = await repo.findOneBy({ uuid: req.params.uuid, deletedAt: IsNull() });
+      if (!category) return res.status(404).json({ message: "Category not found" });
+      category.deletedAt = new Date(); await repo.save(category);
+      return res.json({ message: "Award category deleted" });
+    } catch (e: any) { return res.status(400).json({ message: e.message }); }
+  }
+
+  async createNominee(req: any, res: any) {
+    try {
+      const { description, cover_image, player_uuids } = req.body;
+      const category = await AppDataSource.getRepository(AwardCategory).findOneBy({ uuid: req.params.categoryUuid, deletedAt: IsNull() });
+      if (!category) return res.status(404).json({ message: "Category not found" });
+      if (!cover_image?.trim() || !Array.isArray(player_uuids) || player_uuids.length === 0)
+        return res.status(400).json({ message: "Cover image and at least one player_uuid are required" });
+      if (new Set(player_uuids).size !== player_uuids.length) return res.status(400).json({ message: "Player UUIDs must be unique" });
+      const players = await AppDataSource.getRepository(Player).findBy({ uuid: In(player_uuids) });
+      if (players.length !== player_uuids.length) return res.status(400).json({ message: "One or more players were not found" });
+      const nomineeRepo = AppDataSource.getRepository(AwardNominee);
+      const playerNames = player_uuids.map((uuid: string) => players.find(player => player.uuid === uuid)?.name).filter(Boolean);
+      const nominee = nomineeRepo.create({ uuid: uuidv4(), category_uuid: category.uuid, title: playerNames.join(" & "), description: description || null, cover_image: cover_image.trim() });
+      await nomineeRepo.save(nominee);
+      const linkRepo = AppDataSource.getRepository(AwardNomineePlayer);
+      await linkRepo.save(players.map(player => linkRepo.create({ nominee_uuid: nominee.uuid, player_uuid: player.uuid })));
+      const data = await nomineeRepo.findOne({ where: { uuid: nominee.uuid }, relations: { players: { player: true } } });
+      return res.status(201).json({ data });
+    } catch (e: any) { return res.status(400).json({ message: e.message }); }
+  }
+
+  async listNominees(req: any, res: any) {
+    try {
+      const category = await AppDataSource.getRepository(AwardCategory).findOneBy({ uuid: req.params.categoryUuid, deletedAt: IsNull() });
+      if (!category) return res.status(404).json({ message: "Category not found" });
+      const nominees = await AppDataSource.getRepository(AwardNominee).find({
+        where: { category_uuid: category.uuid, deletedAt: IsNull() },
+        relations: { players: { player: true } }, order: { createdAt: "DESC" },
+      });
+      const data = await Promise.all(nominees.map(async nominee => ({
+        ...nominee,
+        voteCount: await AppDataSource.getRepository(AwardVote).countBy({ nominee_uuid: nominee.uuid }),
+      })));
+      return res.json({ data });
+    } catch (e: any) { return res.status(400).json({ message: e.message }); }
+  }
+
+  async nomineeDetail(req: any, res: any) {
+    try {
+      const data = await AppDataSource.getRepository(AwardNominee).findOne({
+        where: { uuid: req.params.nomineeUuid, category_uuid: req.params.categoryUuid, deletedAt: IsNull() },
+        relations: { players: { player: true } },
+      });
+      if (!data) return res.status(404).json({ message: "Nominee not found" });
+      const voteCount = await AppDataSource.getRepository(AwardVote).countBy({ nominee_uuid: data.uuid });
+      return res.json({ data: { ...data, voteCount } });
+    } catch (e: any) { return res.status(400).json({ message: e.message }); }
+  }
+
+  async updateNominee(req: any, res: any) {
+    try {
+      const nomineeRepo = AppDataSource.getRepository(AwardNominee);
+      const nominee = await nomineeRepo.findOneBy({
+        uuid: req.params.nomineeUuid, category_uuid: req.params.categoryUuid, deletedAt: IsNull(),
+      });
+      if (!nominee) return res.status(404).json({ message: "Nominee not found" });
+      const { description, cover_image, player_uuids } = req.body;
+      if (description !== undefined) nominee.description = typeof description === "string" && description.trim() ? description.trim() : null;
+      if (cover_image !== undefined) {
+        if (typeof cover_image !== "string" || !cover_image.trim()) return res.status(400).json({ message: "Cover image is required" });
+        nominee.cover_image = cover_image.trim();
+      }
+      if (player_uuids !== undefined) {
+        if (!Array.isArray(player_uuids) || player_uuids.length === 0 || player_uuids.some((uuid: unknown) => typeof uuid !== "string" || !uuid))
+          return res.status(400).json({ message: "At least one player_uuid is required" });
+        if (new Set(player_uuids).size !== player_uuids.length) return res.status(400).json({ message: "Player UUIDs must be unique" });
+        const players = await AppDataSource.getRepository(Player).findBy({ uuid: In(player_uuids) });
+        if (players.length !== player_uuids.length) return res.status(400).json({ message: "One or more players were not found" });
+        nominee.title = player_uuids.map((uuid: string) => players.find(player => player.uuid === uuid)?.name).filter(Boolean).join(" & ");
+        await AppDataSource.getRepository(AwardNomineePlayer).delete({ nominee_uuid: nominee.uuid });
+        await AppDataSource.getRepository(AwardNomineePlayer).save(players.map(player => ({ nominee_uuid: nominee.uuid, player_uuid: player.uuid })));
+      }
+      await nomineeRepo.save(nominee);
+      const data = await nomineeRepo.findOne({ where: { uuid: nominee.uuid }, relations: { players: { player: true } } });
+      return res.json({ data });
+    } catch (e: any) { return res.status(400).json({ message: e.message }); }
+  }
+
+  async deleteNominee(req: any, res: any) {
+    try {
+      const repo = AppDataSource.getRepository(AwardNominee);
+      const nominee = await repo.findOneBy({ uuid: req.params.nomineeUuid, category_uuid: req.params.categoryUuid, deletedAt: IsNull() });
+      if (!nominee) return res.status(404).json({ message: "Nominee not found" });
+      nominee.deletedAt = new Date(); await repo.save(nominee);
+      return res.json({ message: "Nominee deleted" });
+    } catch (e: any) { return res.status(400).json({ message: e.message }); }
+  }
+
+  async vote(req: any, res: any) {
+    const voterUuid = req.data?.uuid;
+    try {
+      if (!voterUuid) return res.status(401).json({ message: "Authenticated player is required to vote" });
+      const nominee = await AppDataSource.getRepository(AwardNominee).findOneBy({ uuid: req.params.nomineeUuid, category_uuid: req.params.categoryUuid, deletedAt: IsNull() });
+      if (!nominee) return res.status(404).json({ message: "Nominee not found in this category" });
+      const category = await AppDataSource.getRepository(AwardCategory).findOne({ where: { uuid: req.params.categoryUuid, deletedAt: IsNull() }, relations: { season: true } });
+      if (category?.season) {
+        const now = new Date();
+        if (category.season.deletedAt || now < category.season.voting_start_at || now > category.season.voting_end_at)
+          return res.status(403).json({ message: "Voting is not open for this award season" });
+      }
+      const repo = AppDataSource.getRepository(AwardVote);
+      if (await repo.findOneBy({ category_uuid: req.params.categoryUuid, voter_uuid: voterUuid }))
+        return res.status(409).json({ message: "You have already voted in this category" });
+      const vote = repo.create({ category_uuid: req.params.categoryUuid, nominee_uuid: nominee.uuid, voter_uuid: voterUuid });
+      await repo.save(vote);
+      return res.status(201).json({ message: "Vote recorded", data: vote });
+    } catch (e: any) {
+      if (e.code === "ER_DUP_ENTRY") return res.status(409).json({ message: "You have already voted in this category" });
+      return res.status(400).json({ message: e.message });
+    }
+  }
+}

@@ -53,6 +53,11 @@ import { DraftPick } from "./entities/DraftPick";
 import { MatchReferee } from "./entities/MatchReferee";
 import { TournamentEvent } from "./entities/TournamentEvent";
 import { Config } from "./entities/Config";
+import { AwardCategory } from "./entities/AwardCategory";
+import { AwardNominee } from "./entities/AwardNominee";
+import { AwardNomineePlayer } from "./entities/AwardNomineePlayer";
+import { AwardVote } from "./entities/AwardVote";
+import { AwardSeason } from "./entities/AwardSeason";
 
 const dataSourceOpt: DataSourceOptions = {
   type: "mysql",
@@ -124,6 +129,11 @@ const dataSourceOpt: DataSourceOptions = {
     MatchReferee,
     TournamentEvent,
     Config,
+    AwardCategory,
+    AwardNominee,
+    AwardNomineePlayer,
+    AwardVote,
+    AwardSeason,
   ],
   migrationsRun: true,
   migrationsTableName: "migrations",
