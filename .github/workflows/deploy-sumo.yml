@@ -49,6 +49,8 @@ jobs:
           SUMO_PRIVATE_KEY: ${{ secrets.SUMO_PRIVATE_KEY }}
       - name: Test SSH Connection
         run: |
+          echo "SERVER_USER=${{ secrets.SERVER_USER }}"
+          echo "SERVER_HOST=${{ secrets.SERVER_HOST }}"
           ssh -v -i key.pem -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} "echo 'SSH connection successful'"
 
       - name: Deploy backend
