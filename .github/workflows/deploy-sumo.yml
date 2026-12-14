@@ -43,10 +43,10 @@ jobs:
       - run: npm run build
       - name: Prepare SSH key
         run: |
-          echo "$SSH_PRIVATE_KEY" > key.pem
+          echo "$SUMO_PRIVATE_KEY" > key.pem
           chmod 600 key.pem
         env:
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SUMO_PRIVATE_KEY: ${{ secrets.SUMO_PRIVATE_KEY }}
       - name: Test SSH Connection
         run: |
           ssh -v -i key.pem -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} "echo 'SSH connection successful'"
