@@ -149,13 +149,14 @@ export default class AwardController {
       const { title, description, cover_image, player_uuids } = req.body;
       const category = await AppDataSource.getRepository(AwardCategory).findOneBy({ uuid: req.params.categoryUuid, deletedAt: IsNull() });
       if (!category) return res.status(404).json({ message: "Category not found" });
-      if (!Array.isArray(player_uuids) || player_uuids.length === 0)
-        return res.status(400).json({ message: "At least one player_uuid is required" });
-      if (new Set(player_uuids).size !== player_uuids.length) return res.status(400).json({ message: "Player UUIDs must be unique" });
-      const players = await AppDataSource.getRepository(Player).findBy({ uuid: In(player_uuids) });
-      if (players.length !== player_uuids.length) return res.status(400).json({ message: "One or more players were not found" });
+      if (player_uuids !== undefined && (!Array.isArray(player_uuids) || player_uuids.some((uuid: unknown) => typeof uuid !== "string" || !uuid)))
+        return res.status(400).json({ message: "Player UUIDs must be valid" });
+      const selectedPlayerUuids: string[] = player_uuids || [];
+      if (new Set(selectedPlayerUuids).size !== selectedPlayerUuids.length) return res.status(400).json({ message: "Player UUIDs must be unique" });
+      const players = selectedPlayerUuids.length ? await AppDataSource.getRepository(Player).findBy({ uuid: In(selectedPlayerUuids) }) : [];
+      if (players.length !== selectedPlayerUuids.length) return res.status(400).json({ message: "One or more players were not found" });
       const nomineeRepo = AppDataSource.getRepository(AwardNominee);
-      const playerNames = player_uuids.map((uuid: string) => players.find(player => player.uuid === uuid)?.name).filter(Boolean);
+      const playerNames = selectedPlayerUuids.map(uuid => players.find(player => player.uuid === uuid)?.name).filter(Boolean);
       const nomineeTitle = typeof title === "string" && title.trim() ? title.trim() : playerNames.join(" & ");
       if (!nomineeTitle) return res.status(400).json({ message: "Nominee title is required" });
       if (cover_image !== undefined && typeof cover_image !== "string") return res.status(400).json({ message: "Cover image must be a string" });
@@ -214,10 +215,10 @@ export default class AwardController {
         nominee.cover_image = cover_image.trim();
       }
       if (player_uuids !== undefined) {
-        if (!Array.isArray(player_uuids) || player_uuids.length === 0 || player_uuids.some((uuid: unknown) => typeof uuid !== "string" || !uuid))
-          return res.status(400).json({ message: "At least one player_uuid is required" });
+        if (!Array.isArray(player_uuids) || player_uuids.some((uuid: unknown) => typeof uuid !== "string" || !uuid))
+          return res.status(400).json({ message: "Player UUIDs must be valid" });
         if (new Set(player_uuids).size !== player_uuids.length) return res.status(400).json({ message: "Player UUIDs must be unique" });
-        const players = await AppDataSource.getRepository(Player).findBy({ uuid: In(player_uuids) });
+        const players = player_uuids.length ? await AppDataSource.getRepository(Player).findBy({ uuid: In(player_uuids) }) : [];
         if (players.length !== player_uuids.length) return res.status(400).json({ message: "One or more players were not found" });
         await AppDataSource.getRepository(AwardNomineePlayer).delete({ nominee_uuid: nominee.uuid });
         await AppDataSource.getRepository(AwardNomineePlayer).save(players.map(player => ({ nominee_uuid: nominee.uuid, player_uuid: player.uuid })));
