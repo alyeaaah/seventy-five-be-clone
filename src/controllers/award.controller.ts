@@ -146,7 +146,7 @@ export default class AwardController {
 
   async createNominee(req: any, res: any) {
     try {
-      const { title, description, cover_image, player_uuids } = req.body;
+      const { title, description, cover_image, player_uuids, enabled } = req.body;
       const category = await AppDataSource.getRepository(AwardCategory).findOneBy({ uuid: req.params.categoryUuid, deletedAt: IsNull() });
       if (!category) return res.status(404).json({ message: "Category not found" });
       if (player_uuids !== undefined && (!Array.isArray(player_uuids) || player_uuids.some((uuid: unknown) => typeof uuid !== "string" || !uuid)))
@@ -160,7 +160,8 @@ export default class AwardController {
       const nomineeTitle = typeof title === "string" && title.trim() ? title.trim() : playerNames.join(" & ");
       if (!nomineeTitle) return res.status(400).json({ message: "Nominee title is required" });
       if (cover_image !== undefined && typeof cover_image !== "string") return res.status(400).json({ message: "Cover image must be a string" });
-      const nominee = nomineeRepo.create({ uuid: uuidv4(), category_uuid: category.uuid, title: nomineeTitle, description: description || null, cover_image: cover_image?.trim() || "" });
+      if (enabled !== undefined && typeof enabled !== "boolean") return res.status(400).json({ message: "Enabled must be true or false" });
+      const nominee = nomineeRepo.create({ uuid: uuidv4(), category_uuid: category.uuid, title: nomineeTitle, description: description || null, cover_image: cover_image?.trim() || "", enabled: enabled ?? true });
       await nomineeRepo.save(nominee);
       const linkRepo = AppDataSource.getRepository(AwardNomineePlayer);
       await linkRepo.save(players.map(player => linkRepo.create({ nominee_uuid: nominee.uuid, player_uuid: player.uuid })));
@@ -204,7 +205,7 @@ export default class AwardController {
         uuid: req.params.nomineeUuid, category_uuid: req.params.categoryUuid, deletedAt: IsNull(),
       });
       if (!nominee) return res.status(404).json({ message: "Nominee not found" });
-      const { title, description, cover_image, player_uuids } = req.body;
+      const { title, description, cover_image, player_uuids, enabled } = req.body;
       if (description !== undefined) nominee.description = typeof description === "string" && description.trim() ? description.trim() : null;
       if (title !== undefined) {
         if (typeof title !== "string" || !title.trim()) return res.status(400).json({ message: "Nominee title is required" });
@@ -214,6 +215,7 @@ export default class AwardController {
         if (typeof cover_image !== "string") return res.status(400).json({ message: "Cover image must be a string" });
         nominee.cover_image = cover_image.trim();
       }
+      if (enabled !== undefined) { if (typeof enabled !== "boolean") return res.status(400).json({ message: "Enabled must be true or false" }); nominee.enabled = enabled; }
       if (player_uuids !== undefined) {
         if (!Array.isArray(player_uuids) || player_uuids.some((uuid: unknown) => typeof uuid !== "string" || !uuid))
           return res.status(400).json({ message: "Player UUIDs must be valid" });
@@ -245,6 +247,7 @@ export default class AwardController {
       if (!voterUuid) return res.status(401).json({ message: "Authenticated player is required to vote" });
       const nominee = await AppDataSource.getRepository(AwardNominee).findOneBy({ uuid: req.params.nomineeUuid, category_uuid: req.params.categoryUuid, deletedAt: IsNull() });
       if (!nominee) return res.status(404).json({ message: "Nominee not found in this category" });
+      if (!nominee.enabled) return res.status(403).json({ message: "This nominee is not available for voting" });
       const category = await AppDataSource.getRepository(AwardCategory).findOne({ where: { uuid: req.params.categoryUuid, deletedAt: IsNull() }, relations: { season: true } });
       if (category?.season) {
         const now = new Date();

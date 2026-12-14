@@ -11,6 +11,7 @@ export class AwardNominee {
   @Column({ type: "varchar", length: 255 }) title: string = "";
   @Column({ type: "text", nullable: true }) description: string | null = null;
   @Column({ type: "varchar", length: 2048 }) cover_image: string = "";
+  @Column({ type: "boolean", default: true }) enabled: boolean = true;
   @Column({ type: "datetime", nullable: true }) deletedAt: Date | null = null;
   @CreateDateColumn({ type: "timestamp" }) createdAt: Date = new Date();
   @UpdateDateColumn({ type: "timestamp" }) updatedAt: Date = new Date();
