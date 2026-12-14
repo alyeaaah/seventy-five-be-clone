@@ -46,6 +46,7 @@ export default class AwardController {
         .andWhere("season.published = :published", { published: true })
         .andWhere("season.award_date >= :now", { now })
         .orderBy("season.award_date", "ASC")
+        .addOrderBy("category.createdAt", "ASC")
         .getMany();
       return res.json({ data });
     } catch (e: any) { return res.status(400).json({ message: e.message }); }
