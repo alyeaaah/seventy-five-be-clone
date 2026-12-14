@@ -146,17 +146,20 @@ export default class AwardController {
 
   async createNominee(req: any, res: any) {
     try {
-      const { description, cover_image, player_uuids } = req.body;
+      const { title, description, cover_image, player_uuids } = req.body;
       const category = await AppDataSource.getRepository(AwardCategory).findOneBy({ uuid: req.params.categoryUuid, deletedAt: IsNull() });
       if (!category) return res.status(404).json({ message: "Category not found" });
-      if (!cover_image?.trim() || !Array.isArray(player_uuids) || player_uuids.length === 0)
-        return res.status(400).json({ message: "Cover image and at least one player_uuid are required" });
+      if (!Array.isArray(player_uuids) || player_uuids.length === 0)
+        return res.status(400).json({ message: "At least one player_uuid is required" });
       if (new Set(player_uuids).size !== player_uuids.length) return res.status(400).json({ message: "Player UUIDs must be unique" });
       const players = await AppDataSource.getRepository(Player).findBy({ uuid: In(player_uuids) });
       if (players.length !== player_uuids.length) return res.status(400).json({ message: "One or more players were not found" });
       const nomineeRepo = AppDataSource.getRepository(AwardNominee);
       const playerNames = player_uuids.map((uuid: string) => players.find(player => player.uuid === uuid)?.name).filter(Boolean);
-      const nominee = nomineeRepo.create({ uuid: uuidv4(), category_uuid: category.uuid, title: playerNames.join(" & "), description: description || null, cover_image: cover_image.trim() });
+      const nomineeTitle = typeof title === "string" && title.trim() ? title.trim() : playerNames.join(" & ");
+      if (!nomineeTitle) return res.status(400).json({ message: "Nominee title is required" });
+      if (cover_image !== undefined && typeof cover_image !== "string") return res.status(400).json({ message: "Cover image must be a string" });
+      const nominee = nomineeRepo.create({ uuid: uuidv4(), category_uuid: category.uuid, title: nomineeTitle, description: description || null, cover_image: cover_image?.trim() || "" });
       await nomineeRepo.save(nominee);
       const linkRepo = AppDataSource.getRepository(AwardNomineePlayer);
       await linkRepo.save(players.map(player => linkRepo.create({ nominee_uuid: nominee.uuid, player_uuid: player.uuid })));
@@ -200,10 +203,14 @@ export default class AwardController {
         uuid: req.params.nomineeUuid, category_uuid: req.params.categoryUuid, deletedAt: IsNull(),
       });
       if (!nominee) return res.status(404).json({ message: "Nominee not found" });
-      const { description, cover_image, player_uuids } = req.body;
+      const { title, description, cover_image, player_uuids } = req.body;
       if (description !== undefined) nominee.description = typeof description === "string" && description.trim() ? description.trim() : null;
+      if (title !== undefined) {
+        if (typeof title !== "string" || !title.trim()) return res.status(400).json({ message: "Nominee title is required" });
+        nominee.title = title.trim();
+      }
       if (cover_image !== undefined) {
-        if (typeof cover_image !== "string" || !cover_image.trim()) return res.status(400).json({ message: "Cover image is required" });
+        if (typeof cover_image !== "string") return res.status(400).json({ message: "Cover image must be a string" });
         nominee.cover_image = cover_image.trim();
       }
       if (player_uuids !== undefined) {
@@ -212,7 +219,6 @@ export default class AwardController {
         if (new Set(player_uuids).size !== player_uuids.length) return res.status(400).json({ message: "Player UUIDs must be unique" });
         const players = await AppDataSource.getRepository(Player).findBy({ uuid: In(player_uuids) });
         if (players.length !== player_uuids.length) return res.status(400).json({ message: "One or more players were not found" });
-        nominee.title = player_uuids.map((uuid: string) => players.find(player => player.uuid === uuid)?.name).filter(Boolean).join(" & ");
         await AppDataSource.getRepository(AwardNomineePlayer).delete({ nominee_uuid: nominee.uuid });
         await AppDataSource.getRepository(AwardNomineePlayer).save(players.map(player => ({ nominee_uuid: nominee.uuid, player_uuid: player.uuid })));
       }
