@@ -49,10 +49,14 @@ jobs:
           SUMO_PRIVATE_KEY: ${{ secrets.SUMO_PRIVATE_KEY }}
       - name: Test SSH Connection
         run: |
-          echo "SERVER_USER=${{ secrets.SERVER_USER }}"
-          echo "SERVER_HOST=${{ secrets.SERVER_HOST }}"
+          echo "SERVER_USER length: ${#SERVER_USER}"
+          echo "SERVER_HOST length: ${#SERVER_HOST}"
+          echo "SUMO_PRIVATE_KEY length: ${#SUMO_PRIVATE_KEY}"
           ssh -v -i key.pem -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} "echo 'SSH connection successful'"
-
+        env:
+          SUMO_PRIVATE_KEY: ${{ secrets.SUMO_PRIVATE_KEY }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
       - name: Deploy backend
         run: |
           rsync -avz --exclude=node_modules -e "ssh -i key.pem -o StrictHostKeyChecking=no" ./dist/ ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}:${{ secrets.SERVER_DEST }}/dist/
