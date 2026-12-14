@@ -91,9 +91,6 @@ export default class AuthController {
           deletedAt: IsNull()
         }],
       }); 
-      if (userPlayer && userPlayer.role !== "ADMIN") {
-        return res.status(400).json({ message: "Players must sign in with an email verification code" });
-      }
       const userAdmin = await userRepository.findOne({
         where: { username },
       });
