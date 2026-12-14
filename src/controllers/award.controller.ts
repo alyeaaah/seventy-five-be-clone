@@ -12,7 +12,7 @@ export default class AwardController {
   async listCategories(req: any, res: any) {
     try {
       const categories = await AppDataSource.getRepository(AwardCategory).find({
-        where: { deletedAt: IsNull() }, relations: { nominees: { players: { player: true } } }, order: { createdAt: "DESC" }
+        where: { deletedAt: IsNull() }, relations: { nominees: { players: { player: true } } }, order: { createdAt: "ASC" }
       });
       const data = await Promise.all(categories.map(async category => ({
         ...category,
