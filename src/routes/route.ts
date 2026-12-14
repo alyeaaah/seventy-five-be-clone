@@ -82,10 +82,12 @@ export const route = (router: Router) => {
   router.post("/api/award-seasons", logMiddleware, authMiddleware, awardCon.createSeason);
   router.put("/api/award-seasons/:seasonUuid", logMiddleware, authMiddleware, awardCon.updateSeason);
   router.delete("/api/award-seasons/:seasonUuid", logMiddleware, authMiddleware, awardCon.deleteSeason);
+  router.delete("/api/award-seasons/:seasonUuid/votes", logMiddleware, authMiddleware, awardCon.resetSeasonVotes);
   router.get("/api/awards", logMiddleware, awardCon.listCategories);
   router.post("/api/awards", logMiddleware, authMiddleware, awardCon.createCategory);
   router.put("/api/awards/:uuid", logMiddleware, authMiddleware, awardCon.updateCategory);
   router.delete("/api/awards/:uuid", logMiddleware, authMiddleware, awardCon.deleteCategory);
+  router.delete("/api/awards/:uuid/votes", logMiddleware, authMiddleware, awardCon.resetCategoryVotes);
   router.post("/api/awards/:categoryUuid/nominees", logMiddleware, authMiddleware, awardCon.createNominee);
   router.get("/api/awards/:categoryUuid/nominees", logMiddleware, awardCon.listNominees);
   router.get("/api/awards/:categoryUuid/nominees/:nomineeUuid", logMiddleware, awardCon.nomineeDetail);

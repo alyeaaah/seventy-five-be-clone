@@ -242,6 +242,27 @@ export default class AwardController {
     } catch (e: any) { return res.status(400).json({ message: e.message }); }
   }
 
+  async resetCategoryVotes(req: any, res: any) {
+    try {
+      const category = await AppDataSource.getRepository(AwardCategory).findOneBy({ uuid: req.params.uuid, deletedAt: IsNull() });
+      if (!category) return res.status(404).json({ message: "Category not found" });
+      const result = await AppDataSource.getRepository(AwardVote).delete({ category_uuid: category.uuid });
+      return res.json({ message: "Category votes reset", deleted: result.affected || 0 });
+    } catch (e: any) { return res.status(400).json({ message: e.message }); }
+  }
+
+  async resetSeasonVotes(req: any, res: any) {
+    try {
+      const season = await AppDataSource.getRepository(AwardSeason).findOneBy({ uuid: req.params.seasonUuid, deletedAt: IsNull() });
+      if (!season) return res.status(404).json({ message: "Award season not found" });
+      const categories = await AppDataSource.getRepository(AwardCategory).findBy({ season_uuid: season.uuid, deletedAt: IsNull() });
+      const result = categories.length
+        ? await AppDataSource.getRepository(AwardVote).createQueryBuilder().delete().where("category_uuid IN (:...categoryUuids)", { categoryUuids: categories.map(category => category.uuid) }).execute()
+        : { affected: 0 };
+      return res.json({ message: "Award season votes reset", deleted: result.affected || 0 });
+    } catch (e: any) { return res.status(400).json({ message: e.message }); }
+  }
+
   async vote(req: any, res: any) {
     const voterUuid = req.data?.uuid;
     try {
