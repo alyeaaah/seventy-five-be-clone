@@ -50,13 +50,14 @@ export default class AuthController {
         },
       };
       const transporter = nodemailer.createTransport(smtpConfig);
-      await transporter.sendMail({
+      const mailOptions = {
         from: config.smtp.from,
         to: player.email,
         subject: "Your Seventy Five sign-in code",
         html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#17202a"><h2>Sign in to Seventy Five</h2><p>Hi ${player.name},</p><p>Use this one-time code to sign in:</p><div style="font-size:32px;font-weight:700;letter-spacing:10px;padding:18px 22px;background:#f1f5f9;border-radius:8px;display:inline-block">${code}</div><p>This code expires in 10 minutes and can only be used once.</p><p>If you didn’t request this code, you can ignore this email.</p></div>`,
-      });
-      return res.json({ message: "If the player account exists, a login code has been sent." });
+      };
+      await transporter.sendMail(mailOptions);
+      return res.json({ message: `If the player account exists (${player.email}), a login code has been sent.` });
     } catch (error: any) {
       Util.getInstance().loggingError(req, error.message);
       return res.status(400).json({ message: error.message });
