@@ -41,14 +41,6 @@ export class EmailService {
     }
   }
 
-  async sendPlayerLoginCode(email: string, name: string, code: string): Promise<void> {
-    await this.sendEmail({
-      to: email,
-      subject: "Your Seventy Five sign-in code",
-      html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#17202a"><h2>Sign in to Seventy Five</h2><p>Hi ${name},</p><p>Use this one-time code to sign in:</p><div style="font-size:32px;font-weight:700;letter-spacing:10px;padding:18px 22px;background:#f1f5f9;border-radius:8px;display:inline-block">${code}</div><p>This code expires in 10 minutes and can only be used once.</p><p>If you didn’t request this code, you can ignore this email.</p></div>`,
-    });
-  }
-
   async sendConfirmationEmail(email: string, name: string, confirmationCode: string): Promise<void> {
     const confirmationUrl = `${process.env.FRONTEND_URL || 'https://seventyfive.club'}/confirm-email?code=${confirmationCode}`;
     

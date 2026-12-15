@@ -11,7 +11,6 @@ import { v4 as uuidv4 } from "uuid";
 import nodemailer from "nodemailer";
 import { randomInt } from "crypto";
 import { EmailVerification } from "../entities/EmailVerification";
-import { emailService } from "../services/email.service";
 
 export default class AuthController {
   async requestPlayerLoginCode(req: Request, res: Response) {
@@ -36,7 +35,27 @@ export default class AuthController {
       if (!code) throw new Error("Unable to create a login code. Please try again.");
       const verification = verificationRepo.create({ playerId: player.id!, code, expiresAt: new Date(Date.now() + 10 * 60 * 1000), isUsed: false, verifiedAt: null });
       await verificationRepo.save(verification);
-      await emailService.sendPlayerLoginCode(player.email, player.name, code);
+
+      // Use the same SMTP transport and sender as forgotPassword.
+      const smtpConfig = {
+        host: config.smtp.host,
+        port: config.smtp.port,
+        family: 4,
+        secure: false,
+        logger: true,
+        debug: true,
+        auth: {
+          user: config.smtp.user,
+          pass: config.smtp.pass,
+        },
+      };
+      const transporter = nodemailer.createTransport(smtpConfig);
+      await transporter.sendMail({
+        from: config.smtp.from,
+        to: player.email,
+        subject: "Your Seventy Five sign-in code",
+        html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#17202a"><h2>Sign in to Seventy Five</h2><p>Hi ${player.name},</p><p>Use this one-time code to sign in:</p><div style="font-size:32px;font-weight:700;letter-spacing:10px;padding:18px 22px;background:#f1f5f9;border-radius:8px;display:inline-block">${code}</div><p>This code expires in 10 minutes and can only be used once.</p><p>If you didn’t request this code, you can ignore this email.</p></div>`,
+      });
       return res.json({ message: "If the player account exists, a login code has been sent." });
     } catch (error: any) {
       Util.getInstance().loggingError(req, error.message);
