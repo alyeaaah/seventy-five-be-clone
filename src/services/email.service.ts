@@ -11,21 +11,23 @@ export class EmailService {
   private transporter: nodemailer.Transporter;
 
   constructor() {
-    this.transporter = nodemailer.createTransport({
-      host: config.smtp.host || 'mail.catchme.icu',
+    const smtpConfig = {
+      host: config.smtp.host,
       port: config.smtp.port,
+      family: 4,
       secure: false,
       auth: {
         user: config.smtp.user,
         pass: config.smtp.pass,
       },
-    });
+    };
+    this.transporter = nodemailer.createTransport(smtpConfig);
   }
 
   async sendEmail(options: EmailOptions): Promise<void> {
     try {
       const mailOptions = {
-        from: process.env.SMTP_FROM || `"Seventy Five Tennis" <noreply@catchme.icu>`,
+        from: config.smtp.from,
         to: options.to,
         subject: options.subject,
         html: options.html,
