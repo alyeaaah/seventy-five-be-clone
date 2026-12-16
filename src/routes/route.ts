@@ -134,6 +134,8 @@ export const route = (router: Router) => {
   router.post("/api/player/create", logMiddleware, authMiddleware, playerCon.create);
   router.post("/api/player/quick-add", logMiddleware, authMiddleware, playerCon.quickCreate);
   router.get("/api/player/list", logMiddleware, authMiddleware, playerCon.list);
+  router.post("/api/player/:uuid/violence", logMiddleware, authMiddleware, playerCon.markViolence);
+  router.post("/api/player/:uuid/admin-password", logMiddleware, authMiddleware, playerCon.adminPassword);
   router.get("/api/player/dropdown", logMiddleware, authMiddleware, playerBasedCon.listDropdown);
   router.get("/api/player/address", logMiddleware, authMiddleware, addressCon.detail);
   router.put("/api/player/address", logMiddleware, authMiddleware, addressCon.update);

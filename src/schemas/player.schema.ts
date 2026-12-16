@@ -94,6 +94,8 @@ export const updateAccessPayloadSchema = z.object({
   isReferee: z.boolean(),
 });
 
+export const adminPasswordSchema = updateAccessPayloadSchema.shape.password;
+
 export const draftPickStatusEnum = z.enum(["AVAILABLE", "PICKING", "PICKED"]);
 
 export const updateDraftPickPositionSchema = z.object({

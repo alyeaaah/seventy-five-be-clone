@@ -6,7 +6,8 @@ import { In, IsNull, Like, MoreThan, Not } from "typeorm";
 import bcrypt from "bcryptjs";
 import { formatDate, formatDateCompact, calculateAge } from "../lib/date.util";
 import { Levels } from "../entities/Levels";
-import { registerSchema, updateAccessPayloadSchema } from "../schemas/player.schema";
+import { registerSchema, updateAccessPayloadSchema, adminPasswordSchema } from "../schemas/player.schema";
+import AuthController from "./auth.controller";
 import { League } from "../entities/League";
 import { EmailVerification } from "../entities/EmailVerification";
 import { emailService } from "../services/email.service";
@@ -14,8 +15,49 @@ import { DraftPick, DraftPickStatus } from "../entities/DraftPick";
 import { Team } from "../entities/Team";
 import { PlayerTeam, PTStatusEnum } from "../entities/PlayerTeam";
 import { Tournament } from "../entities/Tournament";
+import { AwardVote } from "../entities/AwardVote";
 
 export default class PlayerController {
+  async adminPassword(req: any, res: any) {
+    if ((req.data?.role || "").toUpperCase() !== "ADMIN") return res.status(403).json({ message: "Admin access required" });
+    const player = await AppDataSource.getRepository(Player).findOneBy({ uuid: req.params.uuid, deletedAt: IsNull() });
+    if (!player) return res.status(404).json({ message: "Player not found" });
+
+    if (req.body?.action === "email") {
+      if (!player.email) return res.status(400).json({ message: "Player has no email address" });
+      return new AuthController().forgotPassword({ ...req, body: { email: player.email } }, res);
+    }
+    if (req.body?.action !== "set") return res.status(400).json({ message: "Invalid password action" });
+    const parsed = adminPasswordSchema.safeParse(req.body?.password);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.issues[0].message });
+    try {
+      const password = await bcrypt.hash(parsed.data, 10);
+      await AppDataSource.getRepository(Player).update({ uuid: player.uuid }, { password, resetToken: null as any, resetTokenExpiry: null as any });
+      return res.json({ message: "Password updated" });
+    } catch (error: any) { return res.status(400).json({ message: error.message }); }
+  }
+  async markViolence(req: any, res: any) {
+    if ((req.data?.role || "").toUpperCase() !== "ADMIN") return res.status(403).json({ message: "Admin access required" });
+    const { note, revokeAwardVotes, resetPoint, resetCoin } = req.body;
+    if (typeof note !== "string" || !note.trim()) return res.status(400).json({ message: "Violence note is required" });
+    if ([revokeAwardVotes, resetPoint, resetCoin].some(value => value !== undefined && typeof value !== "boolean"))
+      return res.status(400).json({ message: "Penalty options must be boolean" });
+    try {
+      const player = await AppDataSource.transaction(async manager => {
+        const repo = manager.getRepository(Player);
+        const player = await repo.findOne({ where: { uuid: req.params.uuid, deletedAt: IsNull() }, lock: { mode: "pessimistic_write" } });
+        if (!player) return null;
+        player.violence_note = note.trim();
+        if (resetPoint) { player.point = 0; player.point_updated_at = new Date(); }
+        if (resetCoin) player.coin = 0;
+        await repo.save(player);
+        if (revokeAwardVotes) await manager.getRepository(AwardVote).delete({ voter_uuid: player.uuid });
+        return player;
+      });
+      if (!player) return res.status(404).json({ message: "Player not found" });
+      return res.json({ data: { uuid: player.uuid, violence_note: player.violence_note, point: player.point, coin: player.coin } });
+    } catch (error: any) { return res.status(400).json({ message: error.message }); }
+  }
   async create(req: any, res: any) {
     const utilLib = Util.getInstance();
     const {

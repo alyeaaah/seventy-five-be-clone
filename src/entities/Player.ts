@@ -117,6 +117,9 @@ export class Player {
   @Column({ type: "integer", nullable: true })
   coin: number = 0;
 
+  @Column({ type: "text", nullable: true })
+  violence_note: string | null = null;
+
   @Column({ type: "timestamp", nullable: false, default: () => "CURRENT_TIMESTAMP" })
   point_updated_at: Date = new Date();
 

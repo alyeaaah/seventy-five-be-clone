@@ -24,6 +24,7 @@ export default class AuthController {
         .getOne();
       // Use the same response for unknown accounts to avoid revealing registered emails.
       if (!player || player.role === "ADMIN") return res.json({ message: "If the player account exists, a login code has been sent." });
+      if (player.violence_note) return res.status(403).json({ code: "PLAYER_VIOLATION", message: "You have been violating our rules. Contact our team if you feel you have not violated our rules." });
 
       const verificationRepo = AppDataSource.getRepository(EmailVerification);
       await verificationRepo.update({ playerId: player.id!, isUsed: false }, { isUsed: true });
@@ -74,6 +75,7 @@ export default class AuthController {
         .andWhere("player.deletedAt IS NULL")
         .getOne();
       if (!player || player.role === "ADMIN") return res.status(400).json({ message: "Email or login code is incorrect" });
+      if (player.violence_note) return res.status(403).json({ code: "PLAYER_VIOLATION", message: "You have been violating our rules. Contact our team if you feel you have not violated our rules." });
       const verificationRepo = AppDataSource.getRepository(EmailVerification);
       const verification = await verificationRepo.findOneBy({ playerId: player.id!, code, isUsed: false });
       if (!verification || verification.expiresAt <= new Date()) return res.status(400).json({ message: "Email or login code is incorrect, or the code has expired" });
@@ -130,6 +132,7 @@ export default class AuthController {
       if (!user) throw new Error("Player is not found, please register!");
       const isMatch = await bcrypt.compare(password, (dbPasswd || ""));
       if (!isMatch) throw new Error("Username or password is incorrect!");
+      if (userPlayer?.violence_note) return res.status(403).json({ code: "PLAYER_VIOLATION", message: "You have been violating our rules. Contact our team if you feel you have not violated our rules." });
 
       const payload = {
         id: user.id,
