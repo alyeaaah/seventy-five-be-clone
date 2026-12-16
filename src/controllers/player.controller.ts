@@ -207,13 +207,34 @@ export default class PlayerController {
       const maskPhone = (phone: string) => phone.length > 6
         ? `${phone.slice(0, 3)}${"*".repeat(phone.length - 6)}${phone.slice(-3)}`
         : "*".repeat(phone.length);
+      const maskEmail = (email: string) => {
+        const at = email.indexOf("@");
+        if (at < 0) return "*".repeat(email.length);
+        const local = email.slice(0, at);
+        return `${local.slice(0, -3)}${"*".repeat(Math.min(3, local.length))}${email.slice(at)}`;
+      };
+      const maskLastThree = (value: string) => value.length > 3
+        ? `${"*".repeat(value.length - 3)}${value.slice(-3)}`
+        : "*".repeat(value.length);
+      const maskAddress = (address: string) => {
+        const words = address.trim().split(/\s+/);
+        return words.length > 2 ? `*** ${words.slice(-2).join(" ")}` : "***";
+      };
       const result = data.map((d) => ({
         ...d,
         password: "**",
+        resetToken: "**",
+        resetTokenExpiry: "**",
+        createdBy: "**",
+        deletedBy: "**",
+        email: maskEmail(d.email || ""),
         phoneNumber: maskPhone(d.phoneNumber || ""),
         skills: d.skills ? JSON.parse(d.skills) : undefined,
         phone: maskPhone(d.phoneNumber || ""),
-        dateOfBirth: formatDate(d.dateOfBirth),
+        coin: 0,
+        dateOfBirth: formatDate(d.dateOfBirth)?.replace(/-\d{2}-\d{2}$/, "-01-01"),
+        placeOfBirth: maskLastThree(d.placeOfBirth || ""),
+        address: maskAddress(d.address || ""),
         turnDate: formatDate(d.turnDate),
         level: d.level ? d.level.name : undefined,
       }));
