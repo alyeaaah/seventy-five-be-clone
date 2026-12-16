@@ -11,29 +11,36 @@ import { galleriesMediaSchema, galleryPlayersPayloadSchema } from "../schemas/ga
 import { Player } from "../entities/Player";
 import { PlayerGallery } from "../entities/PlayerGallery";
 import sharp from "sharp";
+import convertHeic from "heic-convert";
+
+const isHeicUpload = (file: Express.Multer.File): boolean => {
+  const buffer = file.buffer;
+  if (buffer.length < 12 || buffer.toString("ascii", 4, 8) !== "ftyp") return false;
+  const brands = buffer.toString("ascii", 8, Math.min(buffer.length, 40));
+  if (/avif|avis/.test(brands)) return false;
+  return /heic|heix|hevc|hevx|heim|heis|hevm|hevs/.test(brands) ||
+    (/^image\/hei[cf](?:-sequence)?$/i.test(file.mimetype) || /\.hei[cf]$/i.test(file.originalname));
+};
 
 export default class MediaController {
   async upload(req: Request, res: Response) {
     const cloudinary: any = Container.get("cloudinary");
     try {
-      let imageBuffer = req?.file?.buffer;
-      if (imageBuffer) {
-        const metadata = await sharp(imageBuffer).metadata();
-        if (metadata.width && metadata.height && (metadata.width > 1600 || metadata.height > 1600)) {
-          imageBuffer = await sharp(imageBuffer)
-            .resize({
-              width: 1600,
-              height: 1600,
-              fit: "inside",
-              withoutEnlargement: true
-            })
-            .toBuffer();
-        }
+      if (!req.file) return res.status(400).json({ error: "Image is required" });
+      const heicUpload = isHeicUpload(req.file);
+      let imageBuffer = heicUpload
+        ? Buffer.from(await convertHeic({ buffer: req.file.buffer, format: "JPEG", quality: 0.9 }))
+        : req.file.buffer;
+      const metadata = await sharp(imageBuffer).metadata();
+      if (metadata.width && metadata.height && (metadata.width > 1600 || metadata.height > 1600)) {
+        imageBuffer = await sharp(imageBuffer)
+          .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
+          .toBuffer();
       }
 
       // Upload the image to Cloudinary
       const result = await cloudinary.uploader
-        .upload_stream({ resource_type: "auto" }, (error: any, result: any) => {
+        .upload_stream({ resource_type: "auto", ...(heicUpload ? { format: "jpg" } : {}) }, (error: any, result: any) => {
           if (error) {
             console.log(error);
             
