@@ -8,6 +8,20 @@ import { AwardSeason } from "../entities/AwardSeason";
 import { In, IsNull } from "typeorm";
 import { v4 as uuidv4 } from "uuid";
 
+// Only expose the player fields needed to display a nominee. Keep the UUID for
+// the admin nominee editor, which uses it to retain selected players.
+const safeNominee = (nominee: AwardNominee) => ({
+  ...nominee,
+  players: nominee.players?.map(link => ({
+    player: link.player && {
+      uuid: link.player.uuid,
+      name: link.player.name,
+      media_url: link.player.media_url,
+      avatar_url: link.player.avatar_url,
+    },
+  })),
+});
+
 export default class AwardController {
   async listCategories(req: any, res: any) {
     try {
@@ -17,7 +31,7 @@ export default class AwardController {
       const data = await Promise.all(categories.map(async category => ({
         ...category,
         nominees: await Promise.all((category.nominees || []).filter(n => !n.deletedAt).map(async nominee => ({
-          ...nominee,
+          ...safeNominee(nominee),
           voteCount: await AppDataSource.getRepository(AwardVote).countBy({ nominee_uuid: nominee.uuid }),
         })))
       })));
@@ -27,9 +41,12 @@ export default class AwardController {
 
   async listSeasons(req: any, res: any) {
     try {
-      const data = await AppDataSource.getRepository(AwardSeason).find({
+      const seasons = await AppDataSource.getRepository(AwardSeason).find({
         where: { deletedAt: IsNull() }, relations: { categories: { nominees: { players: { player: true } } } }, order: { award_date: "DESC" },
       });
+      const data = seasons.map(season => ({ ...season, categories: season.categories?.map(category => ({
+        ...category, nominees: category.nominees?.map(safeNominee),
+      })) }));
       return res.json({ data });
     } catch (e: any) { return res.status(400).json({ message: e.message }); }
   }
@@ -48,7 +65,9 @@ export default class AwardController {
         .orderBy("season.award_date", "ASC")
         .addOrderBy("category.createdAt", "ASC")
         .getMany();
-      return res.json({ data });
+      return res.json({ data: data.map(season => ({ ...season, categories: season.categories?.map(category => ({
+        ...category, nominees: category.nominees?.map(safeNominee),
+      })) })) });
     } catch (e: any) { return res.status(400).json({ message: e.message }); }
   }
 
@@ -167,7 +186,7 @@ export default class AwardController {
       const linkRepo = AppDataSource.getRepository(AwardNomineePlayer);
       await linkRepo.save(players.map(player => linkRepo.create({ nominee_uuid: nominee.uuid, player_uuid: player.uuid })));
       const data = await nomineeRepo.findOne({ where: { uuid: nominee.uuid }, relations: { players: { player: true } } });
-      return res.status(201).json({ data });
+      return res.status(201).json({ data: data && safeNominee(data) });
     } catch (e: any) { return res.status(400).json({ message: e.message }); }
   }
 
@@ -180,7 +199,7 @@ export default class AwardController {
         relations: { players: { player: true } }, order: { createdAt: "DESC" },
       });
       const data = await Promise.all(nominees.map(async nominee => ({
-        ...nominee,
+        ...safeNominee(nominee),
         voteCount: await AppDataSource.getRepository(AwardVote).countBy({ nominee_uuid: nominee.uuid }),
       })));
       return res.json({ data });
@@ -195,7 +214,7 @@ export default class AwardController {
       });
       if (!data) return res.status(404).json({ message: "Nominee not found" });
       const voteCount = await AppDataSource.getRepository(AwardVote).countBy({ nominee_uuid: data.uuid });
-      return res.json({ data: { ...data, voteCount } });
+      return res.json({ data: { ...safeNominee(data), voteCount } });
     } catch (e: any) { return res.status(400).json({ message: e.message }); }
   }
 
@@ -228,7 +247,7 @@ export default class AwardController {
       }
       await nomineeRepo.save(nominee);
       const data = await nomineeRepo.findOne({ where: { uuid: nominee.uuid }, relations: { players: { player: true } } });
-      return res.json({ data });
+      return res.json({ data: data && safeNominee(data) });
     } catch (e: any) { return res.status(400).json({ message: e.message }); }
   }
 
