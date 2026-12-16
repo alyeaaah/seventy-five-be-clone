@@ -204,10 +204,15 @@ export default class PlayerController {
       }
       
       const [data, totalRecords] = await qb.getManyAndCount();
+      const maskPhone = (phone: string) => phone.length > 6
+        ? `${phone.slice(0, 3)}${"*".repeat(phone.length - 6)}${phone.slice(-3)}`
+        : "*".repeat(phone.length);
       const result = data.map((d) => ({
         ...d,
+        password: "**",
+        phoneNumber: maskPhone(d.phoneNumber || ""),
         skills: d.skills ? JSON.parse(d.skills) : undefined,
-        phone: d.phoneNumber,
+        phone: maskPhone(d.phoneNumber || ""),
         dateOfBirth: formatDate(d.dateOfBirth),
         turnDate: formatDate(d.turnDate),
         level: d.level ? d.level.name : undefined,
