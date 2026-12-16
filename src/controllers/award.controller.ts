@@ -218,6 +218,30 @@ export default class AwardController {
     } catch (e: any) { return res.status(400).json({ message: e.message }); }
   }
 
+  async nomineeVoters(req: any, res: any) {
+    try {
+      const nominee = await AppDataSource.getRepository(AwardNominee).findOneBy({
+        uuid: req.params.nomineeUuid,
+        category_uuid: req.params.categoryUuid,
+        deletedAt: IsNull(),
+      });
+      if (!nominee) return res.status(404).json({ message: "Nominee not found" });
+
+      const voters = await AppDataSource.getRepository(AwardVote).createQueryBuilder("vote")
+        .innerJoin("vote.voter", "voter")
+        .where("vote.nominee_uuid = :nomineeUuid", { nomineeUuid: nominee.uuid })
+        .select([
+          "voter.uuid AS uuid",
+          "voter.name AS name",
+          "voter.media_url AS media_url",
+        ])
+        .orderBy("vote.createdAt", "DESC")
+        .getRawMany();
+
+      return res.json({ data: voters });
+    } catch (e: any) { return res.status(400).json({ message: e.message }); }
+  }
+
   async updateNominee(req: any, res: any) {
     try {
       const nomineeRepo = AppDataSource.getRepository(AwardNominee);
