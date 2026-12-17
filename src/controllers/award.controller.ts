@@ -236,7 +236,7 @@ export default class AwardController {
           "voter.media_url AS media_url",
           "vote.invalid AS invalid",
         ])
-        .orderBy("vote.createdAt", "DESC")
+        .orderBy("vote.createdAt", "ASC")
         .getRawMany();
 
       return res.json({ data: voters });
@@ -247,24 +247,22 @@ export default class AwardController {
     try {
       const { categoryUuid, nomineeUuid } = req.params;
       const scope = req.body?.scope;
+      const voterUuid = req.body?.voterUuid;
       if (scope !== "category" && scope !== "season") return res.status(400).json({ message: "Scope must be category or season" });
+      if (typeof voterUuid !== "string" || !voterUuid) return res.status(400).json({ message: "Voter UUID is required" });
       const category = await AppDataSource.getRepository(AwardCategory).findOneBy({ uuid: categoryUuid, deletedAt: IsNull() });
       if (!category) return res.status(404).json({ message: "Category not found" });
       const nominee = await AppDataSource.getRepository(AwardNominee).findOneBy({ uuid: nomineeUuid, category_uuid: categoryUuid, deletedAt: IsNull() });
       if (!nominee) return res.status(404).json({ message: "Nominee not found" });
+      const voteRepo = AppDataSource.getRepository(AwardVote);
+      const voterVote = await voteRepo.findOneBy({ nominee_uuid: nomineeUuid, category_uuid: categoryUuid, voter_uuid: voterUuid });
+      if (!voterVote) return res.status(404).json({ message: "Voter's vote not found for this nominee" });
       const categoryUuids = scope === "category" ? [category.uuid] : category.season_uuid
         ? (await AppDataSource.getRepository(AwardCategory).findBy({ season_uuid: category.season_uuid, deletedAt: IsNull() })).map(item => item.uuid)
         : [category.uuid];
-      const voters = await AppDataSource.getRepository(AwardVote).createQueryBuilder("vote")
-        .select("DISTINCT vote.voter_uuid", "voter_uuid")
-        .where("vote.nominee_uuid = :nomineeUuid", { nomineeUuid })
-        .andWhere("vote.category_uuid = :categoryUuid", { categoryUuid })
-        .getRawMany();
-      if (!voters.length) return res.json({ message: "Votes revoked", updated: 0 });
-      const voterUuids = voters.map((vote: { voter_uuid: string }) => vote.voter_uuid);
-      const result = await AppDataSource.getRepository(AwardVote).createQueryBuilder()
+      const result = await voteRepo.createQueryBuilder()
         .update(AwardVote).set({ invalid: true })
-        .where("voter_uuid IN (:...voterUuids)", { voterUuids })
+        .where("voter_uuid = :voterUuid", { voterUuid })
         .andWhere("category_uuid IN (:...categoryUuids)", { categoryUuids })
         .andWhere("invalid = :invalid", { invalid: false }).execute();
       return res.json({ message: "Votes revoked", updated: result.affected || 0 });
