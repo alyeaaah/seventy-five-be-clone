@@ -32,7 +32,7 @@ export default class AwardController {
         ...category,
         nominees: await Promise.all((category.nominees || []).filter(n => !n.deletedAt).map(async nominee => ({
           ...safeNominee(nominee),
-          voteCount: await AppDataSource.getRepository(AwardVote).countBy({ nominee_uuid: nominee.uuid }),
+          voteCount: await AppDataSource.getRepository(AwardVote).countBy({ nominee_uuid: nominee.uuid, invalid: false }),
         })))
       })));
       return res.json({ data });
@@ -200,7 +200,7 @@ export default class AwardController {
       });
       const data = await Promise.all(nominees.map(async nominee => ({
         ...safeNominee(nominee),
-        voteCount: await AppDataSource.getRepository(AwardVote).countBy({ nominee_uuid: nominee.uuid }),
+        voteCount: await AppDataSource.getRepository(AwardVote).countBy({ nominee_uuid: nominee.uuid, invalid: false }),
       })));
       return res.json({ data });
     } catch (e: any) { return res.status(400).json({ message: e.message }); }
@@ -213,7 +213,7 @@ export default class AwardController {
         relations: { players: { player: true } },
       });
       if (!data) return res.status(404).json({ message: "Nominee not found" });
-      const voteCount = await AppDataSource.getRepository(AwardVote).countBy({ nominee_uuid: data.uuid });
+      const voteCount = await AppDataSource.getRepository(AwardVote).countBy({ nominee_uuid: data.uuid, invalid: false });
       return res.json({ data: { ...safeNominee(data), voteCount } });
     } catch (e: any) { return res.status(400).json({ message: e.message }); }
   }
@@ -234,11 +234,40 @@ export default class AwardController {
           "voter.uuid AS uuid",
           "voter.name AS name",
           "voter.media_url AS media_url",
+          "vote.invalid AS invalid",
         ])
         .orderBy("vote.createdAt", "DESC")
         .getRawMany();
 
       return res.json({ data: voters });
+    } catch (e: any) { return res.status(400).json({ message: e.message }); }
+  }
+
+  async revokeNomineeVotes(req: any, res: any) {
+    try {
+      const { categoryUuid, nomineeUuid } = req.params;
+      const scope = req.body?.scope;
+      if (scope !== "category" && scope !== "season") return res.status(400).json({ message: "Scope must be category or season" });
+      const category = await AppDataSource.getRepository(AwardCategory).findOneBy({ uuid: categoryUuid, deletedAt: IsNull() });
+      if (!category) return res.status(404).json({ message: "Category not found" });
+      const nominee = await AppDataSource.getRepository(AwardNominee).findOneBy({ uuid: nomineeUuid, category_uuid: categoryUuid, deletedAt: IsNull() });
+      if (!nominee) return res.status(404).json({ message: "Nominee not found" });
+      const categoryUuids = scope === "category" ? [category.uuid] : category.season_uuid
+        ? (await AppDataSource.getRepository(AwardCategory).findBy({ season_uuid: category.season_uuid, deletedAt: IsNull() })).map(item => item.uuid)
+        : [category.uuid];
+      const voters = await AppDataSource.getRepository(AwardVote).createQueryBuilder("vote")
+        .select("DISTINCT vote.voter_uuid", "voter_uuid")
+        .where("vote.nominee_uuid = :nomineeUuid", { nomineeUuid })
+        .andWhere("vote.category_uuid = :categoryUuid", { categoryUuid })
+        .getRawMany();
+      if (!voters.length) return res.json({ message: "Votes revoked", updated: 0 });
+      const voterUuids = voters.map((vote: { voter_uuid: string }) => vote.voter_uuid);
+      const result = await AppDataSource.getRepository(AwardVote).createQueryBuilder()
+        .update(AwardVote).set({ invalid: true })
+        .where("voter_uuid IN (:...voterUuids)", { voterUuids })
+        .andWhere("category_uuid IN (:...categoryUuids)", { categoryUuids })
+        .andWhere("invalid = :invalid", { invalid: false }).execute();
+      return res.json({ message: "Votes revoked", updated: result.affected || 0 });
     } catch (e: any) { return res.status(400).json({ message: e.message }); }
   }
 

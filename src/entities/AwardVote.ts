@@ -10,6 +10,7 @@ export class AwardVote {
   @Column({ type: "varchar" }) category_uuid: string = "";
   @Column({ type: "varchar" }) nominee_uuid: string = "";
   @Column({ type: "varchar" }) voter_uuid: string = "";
+  @Column({ type: "boolean", default: false }) invalid: boolean = false;
   @CreateDateColumn({ type: "timestamp" }) createdAt: Date = new Date();
   @ManyToOne(() => AwardCategory, category => category.votes, { onDelete: "CASCADE" })
   @JoinColumn({ name: "category_uuid", referencedColumnName: "uuid" }) category: AwardCategory | undefined;
