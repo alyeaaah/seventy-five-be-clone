@@ -277,7 +277,6 @@ export default class AwardController {
       });
       if (!nominee) return res.status(404).json({ message: "Nominee not found" });
       const { title, description, cover_image, player_uuids, enabled } = req.body;
-      if (nominee.stepped_down && enabled === true) return res.status(400).json({ message: "A stepped down nominee cannot be enabled again" });
       if (description !== undefined) nominee.description = typeof description === "string" && description.trim() ? description.trim() : null;
       if (title !== undefined) {
         if (typeof title !== "string" || !title.trim()) return res.status(400).json({ message: "Nominee title is required" });
@@ -316,6 +315,22 @@ export default class AwardController {
       nominee.stepped_down = true;
       nominee.enabled = false;
       return res.json({ message: "Nominee stepped down", data: await nomineeRepo.save(nominee) });
+    } catch (e: any) { return res.status(400).json({ message: e.message }); }
+  }
+
+  async stepUpNominee(req: any, res: any) {
+    try {
+      const nomineeRepo = AppDataSource.getRepository(AwardNominee);
+      const nominee = await nomineeRepo.findOneBy({
+        uuid: req.params.nomineeUuid,
+        category_uuid: req.params.categoryUuid,
+        deletedAt: IsNull(),
+      });
+      if (!nominee) return res.status(404).json({ message: "Nominee not found" });
+      if (!nominee.stepped_down) return res.json({ message: "Nominee has not stepped down", data: nominee });
+      nominee.stepped_down = false;
+      nominee.enabled = true;
+      return res.json({ message: "Nominee stepped up", data: await nomineeRepo.save(nominee) });
     } catch (e: any) { return res.status(400).json({ message: e.message }); }
   }
 
