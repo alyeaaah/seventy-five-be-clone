@@ -188,6 +188,7 @@ export class TournamentService {
       const smtpConfig = {
         host: config.smtp.host,
         port: config.smtp.port,
+        from: config.smtp.from,
         family: 4,
         secure: config.smtp.secure || false, // true for 465, false for other ports
         logger: true,
