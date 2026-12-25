@@ -30,6 +30,7 @@ export default {
     user: process.env.SMTP_USER,
     pass: process.env.SMTP_PASS,
     host: process.env.SMTP_HOST,
+    secure: process.env.SMTP_SECURE === 'true', // true for 465, false for other ports
     port: process.env.SMTP_PORT ? Number(process.env.SMTP_PORT) : 587,
     from: process.env.SMTP_FROM ? process.env.SMTP_FROM : "Seventy Five Club <noreply@seventyfive.club>"
   },

@@ -42,7 +42,7 @@ export default class AuthController {
         host: config.smtp.host,
         port: config.smtp.port,
         family: 4,
-        secure: false,
+        secure: config.smtp.secure || false, // true for 465, false for other ports
         logger: true,
         debug: true,
         auth: {
@@ -203,7 +203,7 @@ export default class AuthController {
         host: config.smtp.host,
         port: config.smtp.port,
         family: 4, // force IPv4
-        secure: false,
+        secure: config.smtp.secure || false, // true for 465, false for other ports
         logger: true,
         debug: true,
         auth: {

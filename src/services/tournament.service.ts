@@ -189,7 +189,7 @@ export class TournamentService {
         host: config.smtp.host,
         port: config.smtp.port,
         family: 4,
-        secure: false,
+        secure: config.smtp.secure || false, // true for 465, false for other ports
         logger: true,
         debug: true,
         auth: {
