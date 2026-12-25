@@ -1,5 +1,6 @@
 import "reflect-metadata";
 import { DataSource, DataSourceOptions } from "typeorm";
+import path from "path";
 import { User } from "./entities/User";
 import { Player } from "./entities/Player";
 import { Tournament } from "./entities/Tournament";
@@ -71,9 +72,6 @@ const dataSourceOpt: DataSourceOptions = {
   // Connection pooling optimizations
   extra: {
     connectionLimit: 10,
-    acquireTimeout: 60000,
-    timeout: 60000,
-    reconnect: true,
   },
   poolSize: 10,
   entities: [
@@ -137,7 +135,7 @@ const dataSourceOpt: DataSourceOptions = {
   ],
   migrationsRun: true,
   migrationsTableName: "migrations",
-  migrations: [["production", "staging", "development"].includes(config.nodeEnv) ? "dist/database/migrations/**/*.js" : "src/database/migrations/**/*.ts"],
+  migrations: [path.join(__dirname, "database", "migrations", `**/*.${__filename.endsWith(".ts") ? "ts" : "js"}`)],
   subscribers: [],
 };
 export const AppDataSource = new DataSource(dataSourceOpt);

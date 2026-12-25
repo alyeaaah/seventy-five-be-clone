@@ -18,13 +18,8 @@ export default class Loaders {
   }
 
   async typeormLoad(){
-    await AppDataSource.initialize()
-    .then(() => {
-      console.log("Data Source has been initialized!");
-    })
-    .catch((err) => {
-      console.error("Error during Data Source initialization:", err);
-    });
+    await AppDataSource.initialize();
+    console.log("Data Source has been initialized!");
   }
 
   async setupRedis(){
@@ -82,7 +77,8 @@ export default class Loaders {
       });
       
     } catch (error:any) {
-      console.log(error);
+      console.error("Failed to start server:", error);
+      process.exit(1);
     }
   }
 }
