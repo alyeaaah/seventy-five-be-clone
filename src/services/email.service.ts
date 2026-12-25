@@ -15,7 +15,7 @@ export class EmailService {
       host: config.smtp.host,
       port: config.smtp.port,
       family: 4,
-      secure: false,
+      secure: config.smtp.secure,
       auth: {
         user: config.smtp.user,
         pass: config.smtp.pass,
