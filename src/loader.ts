@@ -73,6 +73,13 @@ export default class Loaders {
       // Start server with WebSocket support
       const PORT = config.port;
       server.listen(PORT, () => {
+        console.log("SMTP configuration:", {
+          host: config.smtp.host,
+          port: config.smtp.port,
+          secure: config.smtp.secure,
+          user: config.smtp.user,
+          from: config.smtp.from,
+        });
         console.log(`Server with WebSocket is running on port ${PORT}`);
       });
       
