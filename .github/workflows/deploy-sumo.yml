@@ -3,65 +3,89 @@ name: Deploy to VPS SUMO
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sumo-${{ github.event_name == 'pull_request' && github.ref || 'production' }}
+  cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
+  build:
     runs-on: ubuntu-latest
-    environment: SUMO
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
         with:
-          node-version: 20
-      - run: npm install
-      - name: Create environment file
+          persist-credentials: false
+      - name: Build commit-tagged Docker image
         run: |
-          cat <<EOF > .env
-          PORT=${{ secrets.PORT }}
-          DBHOST=${{ secrets.DBHOST }}
-          DBPORT=${{ secrets.DBPORT }}
-          DBUSER=${{ secrets.DBUSER }}
-          DBPASS=${{ secrets.DBPASS }}
-          DBNAME=${{ secrets.DBNAME }}
-          JWTSECRET=${{ secrets.JWTSECRET }}
-          REDISURL=${{ secrets.REDISURL }}
-          RAJAONGKIR_API=${{ secrets.RAJAONGKIR_API }}
-          RAJAONGKIR_BASE_URL=${{ secrets.RAJAONGKIR_BASE_URL }}
-          CLOUNINARY_CLOUD_NAME=${{ secrets.CLOUNINARY_CLOUD_NAME }}
-          CLOUNINARY_API_KEY=${{ secrets.CLOUNINARY_API_KEY }}
-          CLOUNINARY_API_SECRET=${{ secrets.CLOUNINARY_API_SECRET }}
-          SMTP_HOST=${{ secrets.SMTP_HOST }}
-          SMTP_PORT=${{ secrets.SMTP_PORT }}
-          SMTP_USER=${{ secrets.SMTP_USER }}
-          SMTP_PASS=${{ secrets.SMTP_PASS }}
-          SMTP_FROM=${{ secrets.SMTP_FROM }}
-          SMTP_SECURE=${{ secrets.SMTP_SECURE }}
-          FRONTEND_URL=${{ secrets.FRONTEND_URL }}
-          CORS_ORIGIN=${{ secrets.CORS_ORIGIN }}
-          SECRET_KEY=${{ secrets.SECRET_KEY }}
-          EOF
-      - run: npm run build
-      - name: Prepare SSH key
+          docker build --pull -f Dockerfile.sumo \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -t "backend-sf-sumo:$GITHUB_SHA" .
+      - name: Check compiled entrypoint, migrations and native dependencies
         run: |
-          echo "$SUMO_PRIVATE_KEY" > key.pem
-          chmod 600 key.pem
+          docker run --rm --network none --entrypoint node "backend-sf-sumo:$GITHUB_SHA" -e '
+            const fs = require("node:fs");
+            for (const file of ["app.js", "data-source.js", "database/migrations"]) {
+              if (!fs.existsSync(file)) throw new Error("Missing " + file);
+            }
+            if (fs.existsSync(".env")) throw new Error("Unexpected .env in image");
+            require("sharp");
+            require("heic-convert");
+            const { AppDataSource } = require("./data-source");
+            if (!AppDataSource.options.migrationsRun || AppDataSource.options.synchronize)
+              throw new Error("Expected migrationsRun=true and synchronize=false");
+          '
+          bash -n scripts/deploy-sumo.sh
+      - name: Save image for deployment
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: docker save "backend-sf-sumo:$GITHUB_SHA" | gzip -1 > sumo-image.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          name: sumo-image-${{ github.sha }}
+          path: sumo-image.tar.gz
+          retention-days: 1
+          compression-level: 0
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    environment: SUMO
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: sumo-image-${{ github.sha }}
+      - name: Load image on SUMO and replace backend
         env:
-          SUMO_PRIVATE_KEY: ${{ secrets.SUMO_PRIVATE_KEY }}
-      - name: Test SSH Connection
-        run: |
-          echo "SERVER_USER length: ${#SERVER_USER}"
-          echo "SERVER_HOST length: ${#SERVER_HOST}"
-          echo "SUMO_PRIVATE_KEY length: ${#SUMO_PRIVATE_KEY}"
-          ssh -v -i key.pem -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} "echo 'SSH connection successful'"
-        env:
-          SUMO_PRIVATE_KEY: ${{ secrets.SUMO_PRIVATE_KEY }}
-          SERVER_USER: ${{ secrets.SERVER_USER }}
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
-      - name: Deploy backend
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SUMO_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SUMO_SSH_KNOWN_HOSTS }}
+        shell: bash
         run: |
-          rsync -avz --exclude=node_modules -e "ssh -i key.pem -o StrictHostKeyChecking=no" ./dist/ ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}:${{ secrets.SERVER_DEST }}/dist/
-          rsync -avz -e "ssh -i key.pem -o StrictHostKeyChecking=no" .env ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}:${{ secrets.SERVER_DEST }}/.env
-      - name: Restart SUMO backend
-        run: ssh -i key.pem -o StrictHostKeyChecking=no ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} "cd ${{ secrets.SERVER_DEST }} && pm2 restart backend-sf-sumo --update-env"
-      - if: always()
-        run: rm -f key.pem
+          set -Eeuo pipefail
+          : "${SERVER_HOST:?Missing SUMO SERVER_HOST}" "${SERVER_USER:?Missing SUMO SERVER_USER}"
+          : "${SSH_PRIVATE_KEY:?Missing SUMO_PRIVATE_KEY}" "${SSH_KNOWN_HOSTS:?Missing SUMO_SSH_KNOWN_HOSTS}"
+          umask 077
+          key="$RUNNER_TEMP/sumo-key"
+          known_hosts="$RUNNER_TEMP/sumo-known-hosts"
+          trap 'rm -f "$key" "$known_hosts"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$known_hosts"
+          chmod 600 "$key" "$known_hosts"
+          ssh_args=(-i "$key" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known_hosts" -o ConnectTimeout=15)
+          target="$SERVER_USER@$SERVER_HOST"
+          ssh "${ssh_args[@]}" "$target" 'sudo -n docker info --format "{{.ServerVersion}}" >/dev/null'
+          gzip -t sumo-image.tar.gz
+          gzip -dc sumo-image.tar.gz | ssh "${ssh_args[@]}" "$target" 'sudo -n docker load'
+          ssh "${ssh_args[@]}" "$target" "bash -s -- $GITHUB_SHA" < scripts/deploy-sumo.sh
